@@ -5,7 +5,6 @@ import { db, OBOG } from './store.js';
 
 export const on = document.documentElement.hasAttribute('data-live');
 const KEY = 'skate-club-token';
-const STATUS = ['todo', 'doing', 'pending', 'done'];
 let token = '';
 try { token = (on && localStorage.getItem(KEY)) || ''; } catch { /* 保存できない端末では、毎回ログインする */ }
 const keep = t => { token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch { /* 同上 */ } };
@@ -29,15 +28,19 @@ const gradeIn = g => (g === 'OB・OG' ? OBOG : +g);
 export const gradeOut = g => (+g === OBOG ? 'OB・OG' : String(g));
 const event = ([at, actor, target, skill, action, comment]) => ({ at, actor, target, skill, action, comment });
 
+const known = new Set(); // だれがチェックしたかを読み込み済みの人
+
 // サーバーの返事を、画面が使う形に入れ替える
 function fill(d) {
-  db.skills = d.skills;
+  if (d.v !== 2) throw new Error('Google側のコードが古いままです。管理者に知らせてください。');
+  db.skills = d.skills; db.steps = d.steps;
   db.users = d.users.map(u => ({ role: 'member', status: 'active', ...u, grade: gradeIn(u.grade), ...(u.id === d.me ? { no: d.no, role: d.role } : {}) })).map(({ no, p, ...u }) => ({ ...u, studentNo: no || '' }));
   db.progress = {};
-  d.users.forEach(u => d.skills.forEach((s, i) => { db.progress[u.id + ':' + s.id] = STATUS[u.p[i]]; }));
+  const pids = d.skills.flatMap(s => s.points.map(p => p[0]));
+  d.users.forEach(u => pids.forEach((pid, i) => { db.progress[u.id + ':' + pid] = +u.p[i]; }));
   const seen = new Set();
   db.events = [...d.events, ...(d.log || [])].filter(e => { const k = JSON.stringify(e); return !seen.has(k) && seen.add(k); }).map(event);
-  db.checks = {};
+  db.checks = {}; known.clear();
   return db.users.find(u => u.id === d.me);
 }
 async function enter(action, data) { const r = await call(action, data); keep(r.token); return fill(r.data); }
@@ -51,4 +54,8 @@ export const load = async (fresh = () => true) => { const r = await call('load')
 export const apply = async (action, v) => fill((await call(action, v)).data);
 export const password = async (old, pw) => keep((await call('password', { old, pw })).token);
 export async function logout() { const t = token; keep(''); if (t) await call('logout', { token: t }).catch(() => {}); }
-export async function member(id) { db.checks[id] = Object.fromEntries((await call('member', { id })).checks.map(([s, at, by]) => [s, { at, actor: by }])); }
+export async function member(id) {
+  if (known.has(id)) return;
+  const got = Object.fromEntries((await call('member', { id })).checks.map(([p, at, by]) => [p, { at, actor: by }]));
+  db.checks[id] = { ...got, ...db.checks[id] }; known.add(id);
+}

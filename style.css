@@ -73,3 +73,15 @@ dialog::backdrop{background:#06122699}
 #toast{position:fixed;left:16px;right:16px;bottom:84px;margin:auto;width:fit-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;font-weight:700}
 #toast:empty{display:none}
 @media(max-width:400px){nav a{font-size:12px;letter-spacing:-.06em}}
+
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+.step{border:1px solid var(--line);border-radius:10px;padding:0 14px;margin-top:12px}
+.step>summary{padding:14px 0;display:grid;gap:6px}
+.step .h{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.step .h b{font-size:18px}
+.step .h b::before,.in>summary::before{content:"";display:inline-block;width:7px;height:7px;margin:0 10px 3px 2px;border:solid var(--blue);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+.step[open]>summary .h b::before,.in[open]>summary::before{transform:rotate(45deg)}
+.step .rows>li:last-child{border-bottom:0}
+.in{border-top:1px solid var(--line)}.in>summary{display:flex;align-items:center;min-height:52px;gap:8px}.in .t{flex:1;font-weight:700}.in>summary::before{margin:0 4px 0 2px;flex:none}
+.pts{margin:12px 0 0;padding:0}.pts li{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.pts li>span,.pts label>span{flex:1}.pts .sub{display:block;font-weight:400}.pts .sub .sub,.pts [data-by]{display:inline}
+.pts label{display:flex;gap:10px;flex:1;cursor:pointer;min-height:28px}.pts input{flex:none;width:24px;height:24px;margin:1px 0 0;accent-color:var(--field)}
+.mark{flex:none;width:24px;height:24px}.mark svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2}.mark.todo{color:var(--sub)}.mark.doing,.mark.done{color:var(--blue)}.mark.pending{color:var(--red)}

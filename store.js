@@ -1,22 +1,34 @@
 // 試作用の仮の保存場所（メモリ上だけ。再読み込みで元に戻る）。
 // ここの権限チェックは画面の動きを示すためのもの。
 // 本物の権限チェックは、フェーズ1でサーバー側（Apps Script）に置く。
-import { SKILLS, USERS, PROGRESS, EVENTS, LEVELS, KYU, OBOG } from './data.js';
+import { SKILLS, STEPS, USERS, PROGRESS, CHECKS, EVENTS, KYU, OBOG } from './data.js';
 
 export { OBOG };
-export const db = { skills: SKILLS, users: USERS, progress: PROGRESS, events: EVENTS };
+export const db = { skills: SKILLS, steps: STEPS, users: USERS, progress: PROGRESS, checks: CHECKS, events: EVENTS };
 
 export const user = id => db.users.find(u => u.id === id);
 export const skill = id => db.skills.find(s => s.id === id);
-export const statusOf = (uid, sid) => db.progress[uid + ':' + sid] || 'todo';
+
+// 登録済みの分野を、最初に出てくる順に並べる
+export const fields = () => [...new Set(db.skills.map(s => s.field))];
+export const stepsOf = field => [...new Set(db.skills.filter(s => s.field === field).map(s => s.step))].sort((a, b) => a - b);
+export const stepInfo = (field, step) => db.steps.find(s => s.field === field && s.step === step) || { field, step, note: '', goal: false };
 export const activeSkills = () => db.skills.filter(s => s.active);
+// 1級までに必要な技（管理者が範囲を決めるまでは空）
+export const goalSkills = () => activeSkills().filter(s => stepInfo(s.field, s.step).goal);
 
-// 登録済みのカテゴリを、最初に出てくる順に並べる
-export const categories = () => [...new Set(db.skills.map(s => s.category))];
+// チェックポイントの状態：0 まだ、1 練習中、2 チェック待ち、3 できた
+export const pointState = (uid, pid) => db.progress[uid + ':' + pid] || 0;
+export const inState = (uid, s, ...st) => s.points.map(p => p[0]).filter(pid => st.includes(pointState(uid, pid)));
+export function statusOf(uid, s) {
+  const st = s.points.map(p => pointState(uid, p[0]));
+  return st.every(x => x === 3) ? 'done' : st.includes(2) ? 'pending' : st.some(x => x) ? 'doing' : 'todo';
+}
 
+// 達成率は、チェックポイントの数で計算する
 export function rate(uid, list = activeSkills()) {
-  const done = list.filter(s => statusOf(uid, s.id) === 'done').length;
-  return { done, total: list.length, pct: list.length ? Math.round(done / list.length * 100) : null };
+  const all = list.flatMap(s => s.points), done = all.filter(p => pointState(uid, p[0]) === 3).length;
+  return { done, total: all.length, pct: all.length ? Math.floor(done / all.length * 100) : null };
 }
 
 const fail = m => { throw new Error(m); };
@@ -35,23 +47,32 @@ const needAdmin = a => isAdmin(a) || fail('管理者だけが操作できます�
 const log = (actor, target, action, extra = {}) =>
   db.events.push({ at: Date.now(), actor: actor.id, target, action, ...extra });
 
-const MEMBER_MOVES = { start: ['todo', 'doing', '練習を開始'], apply: ['doing', 'pending', 'チェックを依頼'], withdraw: ['pending', 'doing', '依頼を取り下げ'] };
+const setAll = (uid, pids, st, by) => pids.forEach(pid => {
+  db.progress[uid + ':' + pid] = st;
+  if (st === 3) (db.checks[uid] ??= {})[pid] = { at: Date.now(), actor: by };
+});
+const CHANGED = '状態が変わっています。画面を確認してください。';
 
-export function memberMove(actor, sid, move) {
-  const [from, to, label] = MEMBER_MOVES[move];
-  if (actor.status !== 'active') fail('このアカウントは停止中です。');
-  if (statusOf(actor.id, sid) !== from) fail('状態が変わっています。画面を確認してください。');
-  db.progress[actor.id + ':' + sid] = to;
-  log(actor, actor.id, label, { skill: sid });
+export function request(actor, sid, pids) {
+  if (!pids.length) fail('チェックしてほしいポイントを選んでください。');
+  if (pids.some(p => pointState(actor.id, p) > 1)) fail(CHANGED);
+  setAll(actor.id, pids, 2);
+  log(actor, actor.id, `チェックを依頼（${pids.length}件）`, { skill: sid });
 }
-
-export function review(actor, uid, sid, ok, comment) {
+export function withdraw(actor, sid) {
+  const wait = inState(actor.id, skill(sid), 2);
+  if (!wait.length) fail(CHANGED);
+  setAll(actor.id, wait, 1);
+  log(actor, actor.id, `依頼を取り下げ（${wait.length}件）`, { skill: sid });
+}
+// できたポイント（pass）と、差し戻すポイント（back）をまとめて記録する
+export function review(actor, uid, sid, pass, back, comment) {
   if (!canCheck(actor, user(uid))) fail('チェックできるのは、自分より学年も級も下の人だけです。');
-  if (statusOf(uid, sid) !== 'pending') fail('この依頼はすでに処理されています。');
+  if (![...pass, ...back].length || [...pass, ...back].some(p => pointState(uid, p) !== 2)) fail('この依頼はすでに処理されています。');
   comment = comment.trim();
-  if (!ok && !comment) fail('差戻しの理由をコメントに書いてください。');
-  db.progress[uid + ':' + sid] = ok ? 'done' : 'doing';
-  log(actor, uid, ok ? 'チェック' : '差戻し', { skill: sid, comment });
+  if (back.length && !comment) fail('できていないポイントがあるときは、コメントを書いてください。');
+  setAll(uid, pass, 3, actor.id); setAll(uid, back, 1);
+  log(actor, uid, [pass.length && `チェック（${pass.length}件）`, back.length && `差戻し（${back.length}件）`].filter(Boolean).join('・'), { skill: sid, comment });
 }
 
 // 紛らわしい文字（0/O、1/I/L）を除いた12文字。
@@ -90,34 +111,49 @@ export function updateUser(actor, uid, { role, status, kyu, grade }) {
   if (status) { u.status = status; log(actor, uid, status === 'active' ? '利用を再開' : '利用を停止'); }
 }
 
-export function saveSkill(actor, sid, v) {
+const same = (a, b) => a.field === b.field && a.step === b.step && a.title === b.title;
+const needStep = s => { if (!db.steps.some(x => x.field === s.field && x.step === s.step)) db.steps.push({ field: s.field, step: s.step, note: '', goal: false }); };
+const newId = () => 'k' + crypto.randomUUID();
+
+// 入力された行を、前のチェックポイントと対応させる。同じ文、または同じ位置の行は、記録を引き継ぐ。
+export function matchPoints(old, texts) {
+  const left = new Map(old.map(([id, text], i) => [i, { id, text }])), out = texts.map(text => ({ text }));
+  out.forEach(p => { for (const [i, o] of left) if (o.text === p.text) { p.id = o.id; left.delete(i); break; } });
+  if (old.length === texts.length) out.forEach((p, i) => { if (!p.id && left.has(i)) { p.id = left.get(i).id; left.delete(i); } });
+  return out;
+}
+export function saveSkill(actor, sid, { field, step, title, points }) {
   needAdmin(actor);
-  const title = v.title.trim();
-  if (!title) fail('項目名を入力してください。');
-  if (!v.category) fail('カテゴリを入力してください。');
-  if (db.skills.some(s => s.id !== sid && s.category === v.category && s.title === title)) fail('同じカテゴリに、同じ名前の項目があります。');
-  if (sid) { Object.assign(skill(sid), { ...v, title }); log(actor, null, '練習項目を編集', { skill: sid }); }
-  else { const id = 'k' + crypto.randomUUID(); db.skills.push({ id, prereq: [], material: '', active: true, ...v, title }); log(actor, null, '練習項目を追加', { skill: id }); }
+  const v = { field, step, title };
+  if (!field || !title || !points.length) fail('分野・技の名前・チェックポイントを入力してください。');
+  if (!Number.isInteger(step) || step < 0 || step > 99) fail('STEPは0〜99の数字で入力してください。');
+  if (db.skills.some(s => s.id !== sid && same(s, v))) fail('同じSTEPに、同じ名前の技があります。');
+  v.points = points.map(p => [p.id || newId(), p.text]);
+  if (sid) Object.assign(skill(sid), v); else db.skills.push({ id: sid = newId(), active: true, ...v });
+  needStep(v);
+  log(actor, null, '技を保存', { skill: sid });
 }
 export function toggleSkill(actor, sid) {
   needAdmin(actor);
   const s = skill(sid); s.active = !s.active;
-  log(actor, null, s.active ? '練習項目を有効化' : '練習項目を無効化', { skill: sid });
+  log(actor, null, s.active ? '技を有効化' : '技を無効化', { skill: sid });
 }
 export function moveSkill(actor, sid, dir) {
   needAdmin(actor);
-  const i = db.skills.findIndex(s => s.id === sid), cat = db.skills[i].category;
+  const l = db.skills, i = l.findIndex(s => s.id === sid);
   let j = i + dir;
-  while (db.skills[j] && db.skills[j].category !== cat) j += dir;
-  if (!db.skills[j]) return;
-  [db.skills[i], db.skills[j]] = [db.skills[j], db.skills[i]];
-  log(actor, null, '練習項目を並べ替え', { skill: sid });
+  while (l[j] && (l[j].field !== l[i].field || l[j].step !== l[i].step)) j += dir;
+  if (!l[j]) return;
+  [l[i], l[j]] = [l[j], l[i]];
+  log(actor, null, '技を並べ替え', { skill: sid });
 }
+export function setStep(actor, field, step, note) { needAdmin(actor); stepInfo(field, step).note = note.trim(); log(actor, null, `${field} STEP ${step}の見出しを変更`); }
+export function setGoal(actor, field, step) { needAdmin(actor); db.steps.filter(s => s.field === field).forEach(s => { s.goal = s.step <= step; }); log(actor, null, `${field}で1級までに必要な範囲を変更`); }
 
 function csvRows(text) {
   const rows = [[]]; let cell = '', q = false;
   text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const sep = text.split('\n')[0].includes('\t') ? '\t' : ','; // 表計算から貼り付けると、タブ区切りになる
+  const sep = text.includes('\t') ? '\t' : ','; // 表計算から貼り付けると、タブ区切りになる
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
@@ -128,39 +164,56 @@ function csvRows(text) {
   }
   rows.at(-1).push(cell);
   if (q) fail('引用符（"）が閉じられていません。');
-  return rows.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean));
+  return rows.map(r => r.map(c => c.replace(/\s+/g, ' ').trim())).filter(r => r.some(Boolean));
 }
 
-// 1件でも誤りがあれば何も取り込まない。先に確認結果だけを返す。
-const HEAD = ['カテゴリ', '段階', '項目名', '説明'];
-export function checkCsv(text) {
-  const rows = csvRows(text);
-  if (!rows.length || HEAD.some((h, i) => rows[0][i] !== h) || rows[0].slice(4).some(Boolean)) fail('1行目は、左から「カテゴリ」「段階」「項目名」「説明」にしてください。');
-  if (rows.length < 2) fail('取り込む項目がありません。');
-  const known = categories();
-  const seen = new Set(db.skills.map(s => s.category + '\n' + s.title));
-  return rows.slice(1).map((r, i) => {
-    const [category, level, title, description = ''] = r, key = category + '\n' + title;
-    const error = r.length < 3 || r.slice(4).some(Boolean) ? '列の数が違います'
-      : !category || category.length > 20 ? 'カテゴリは1〜20文字です'
-      : !LEVELS.includes(level) ? '段階は「' + LEVELS.join('」「') + '」のどれかです'
-      : !title ? '項目名がありません'
-      : title.length > 60 ? '項目名は60文字までです'
-      : description.length > 300 ? '説明は300文字までです'
-      : r.some(c => /^[=+\-@]/.test(c)) ? '先頭に使えない記号があります'
-      : seen.has(key) ? '同じ項目があります' : '';
-    seen.add(key);
-    return { row: i + 1, category, level, title, description, error, fresh: !error && !known.includes(category) };
-  });
+// チェック表（STEP・番号・項目名・番号・チェックポイント…）をそのまま読み取る。
+// 見出しの行から列の位置を見つけ、「できた？」より右の列は使わない。
+export function readTable(field, text) {
+  field = field.trim();
+  if (!field || field.length > 20) fail('分野は1〜20文字で入力してください。');
+  const rows = csvRows(text), top = rows.findIndex(r => r.includes('STEP') && r.includes('チェックポイント'));
+  if (top < 0) fail('「STEP」「項目名」「チェックポイント」と書かれた見出しの行も、一緒にコピーしてください。');
+  const cs = rows[top].indexOf('STEP'), ct = rows[top].indexOf('項目名'), cp = rows[top].indexOf('チェックポイント');
+  if (ct < 0 || cp <= ct + 1) fail('見出しは、左から「STEP」「項目名」「番号」「チェックポイント」の順にしてください。');
+  const steps = [], errors = [], seen = new Set(db.skills.filter(s => s.field === field).map(s => s.step + '\n' + s.title));
+  let step = null, now = null;
+  for (const r of rows.slice(top + 1)) {
+    const no = r[cs] || '', title = r[ct] || '', point = r[cp] || '';
+    if (/^\d{1,2}$/.test(no)) {
+      step = steps.find(s => s.step === +no); now = null;
+      if (!step) steps.push(step = { step: +no, note: '', skills: [] });
+    } else if (no) errors.push(`STEPの列に、数字ではない「${no}」があります。`);
+    if (!title && !point) continue;
+    if (!step) { errors.push(`「${title || point}」の前に、STEPの番号がありません。`); continue; }
+    if (!/^\d+$/.test(r[cp - 1] || '')) { // 番号のない行は、STEPの見出し
+      if (title || !now) step.note = [step.note, title, point].filter(Boolean).join(' '); else errors.push(`STEP ${step.step}「${point}」に番号がありません。`);
+      continue;
+    }
+    if (title) {
+      now = { title, points: [] }; step.skills.push(now);
+      const key = step.step + '\n' + title;
+      if (seen.has(key)) errors.push(`STEP ${step.step}「${title}」は、同じ名前の技があります。`);
+      seen.add(key);
+      if (title.length > 100) errors.push(`STEP ${step.step}「${title.slice(0, 20)}…」の名前が、100文字を超えています。`);
+    }
+    if (!now) errors.push(`STEP ${step.step}「${point}」の技の名前がありません。`);
+    else if (!point || point.length > 200) errors.push(`STEP ${step.step}「${now.title}」に、空か200文字を超えるチェックポイントがあります。`);
+    else now.points.push(point);
+  }
+  const skills = steps.flatMap(s => s.skills), points = skills.reduce((n, s) => n + s.points.length, 0);
+  skills.filter(s => s.points.length > 30).forEach(s => errors.push(`「${s.title}」のチェックポイントが30個を超えています。`));
+  if (!skills.length && !errors.length) fail('技が見つかりません。');
+  return { field, steps, errors, count: skills.length, points };
 }
-export function importCsv(actor, text) {
+export function importTable(actor, t) {
   needAdmin(actor);
-  const rows = checkCsv(text);
-  if (rows.some(r => r.error)) fail('誤りを直してから取り込んでください。');
-  rows.forEach(({ category, level, title, description }) =>
-    db.skills.push({ id: 'k' + crypto.randomUUID(), category, level, title, description, prereq: [], material: '', active: true }));
-  log(actor, null, `CSVから${rows.length}項目を取り込み`);
-  return rows.length;
+  t.steps.forEach(s => {
+    needStep({ field: t.field, step: s.step });
+    if (s.note) stepInfo(t.field, s.step).note ||= s.note;
+    s.skills.forEach(k => db.skills.push({ id: newId(), field: t.field, step: s.step, title: k.title, active: true, points: k.points.map(p => [newId(), p]) }));
+  });
+  log(actor, null, `${t.field}の技を${t.count}個まとめて追加`);
 }
 
 export const ROLE = { member: '部員', sub: '副管理者', admin: '管理者' };

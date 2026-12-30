@@ -1,34 +1,35 @@
 // 架空データ。人物・学籍番号・練習項目はすべて作り物。
-export const CATEGORIES = ['基礎滑走', 'ストップ', 'ターン', 'スピン', 'ジャンプ'];
-// 練習項目がどの級を目指すものか（項目の割り振りは仮）
-export const LEVELS = ['初級まで', '1級まで', '2級以降'];
 // 本人が持っている級。並び順がそのまま上下を表す。
 export const KYU = ['無級', '初級', '1級', '2級', '3級', '4級', '5級', '6級', '7級', '8級'];
 
-// [ID, カテゴリ, 段階, 項目名, 説明, 前提項目ID, 資料名]
-export const SKILLS = [
-  ['b1', '基礎滑走', '初級まで', '氷上での立ち方・転び方', '安全に転び、手をつかずに立ち上がる。', [], '安全の手引き'],
-  ['b2', '基礎滑走', '初級まで', '両足滑走', '膝を軽く曲げ、両足で10メートル進む。', ['b1'], ''],
-  ['b3', '基礎滑走', '初級まで', '片足滑走', '左右それぞれ3秒以上、片足で姿勢を保つ。', ['b2'], '片足滑走の姿勢'],
-  ['b4', '基礎滑走', '1級まで', 'フォアクロス', '円に沿って、左右両方向で5回続ける。', ['b3'], ''],
-  ['b5', '基礎滑走', '1級まで', 'バックスケーティング', '後方を確認しながら、リンクの短辺を滑る。', ['b3'], ''],
-  ['b6', '基礎滑走', '2級以降', 'バッククロス', '円に沿って、左右両方向で5回続ける。', ['b4', 'b5'], ''],
-  ['s1', 'ストップ', '初級まで', 'プロウストップ', 'ハの字に開いて、狙った位置で止まる。', ['b2'], ''],
-  ['s2', 'ストップ', '1級まで', 'Tストップ', '後ろ足を直角に添えて、まっすぐ止まる。', ['b3', 's1'], ''],
-  ['s3', 'ストップ', '2級以降', 'ホッケーストップ', '左右どちらの向きでも素早く止まる。', ['s2'], ''],
-  ['t1', 'ターン', '初級まで', '両足ターン', '前向きから後ろ向きへ、止まらずに変わる。', ['b2'], ''],
-  ['t2', 'ターン', '1級まで', 'スリーターン', 'フォアアウトから左右各3回、軌跡を確認する。', ['b3', 't1'], 'スリーターンの軌跡'],
-  ['t3', 'ターン', '1級まで', 'モホーク', '足を替えながら、前向きから後ろ向きへ変わる。', ['b4', 'b5'], ''],
-  ['t4', 'ターン', '2級以降', 'ロッカー・カウンター', 'エッジを変えずに、軌跡の向きを変える。', ['t2'], ''],
-  ['p1', 'スピン', '初級まで', '両足スピン', '軸を保って3回転する。', ['t1'], ''],
-  ['p2', 'スピン', '1級まで', 'スタンドスピン', '片足で5回転し、姿勢を保って終える。', ['p1', 't2'], ''],
-  ['p3', 'スピン', '2級以降', 'シットスピン', '腰を落とした姿勢で3回転する。', ['p2'], ''],
-  ['j1', 'ジャンプ', '初級まで', '両足ジャンプ', '滑りながら跳び、両足で安定して降りる。', ['b2'], ''],
-  ['j2', 'ジャンプ', '1級まで', 'スリージャンプ', '前向きに踏み切り、後ろ向きに片足で降りる。', ['t2', 'j1'], ''],
-  ['j3', 'ジャンプ', '2級以降', 'シングルサルコウ', '踏切と着氷のエッジを正しく保つ。', ['j2'], ''],
-  ['j4', 'ジャンプ', '2級以降', 'シングルトウループ', 'トウを使って踏み切り、流れを保って降りる。', ['j2'], ''],
-].map(([id, category, level, title, description, prereq, material]) =>
-  ({ id, category, level, title, description, prereq, material, active: true }));
+// 分野・STEP・技・チェックポイント（すべて試作用の作り物）
+// [分野, STEP, 見出し, 1級までに必要か, [[技, [チェックポイント…]]…]]
+const PLAN = [
+  ['スケーティング', 1, '氷に慣れよう', true, [
+    ['氷上での立ち方・転び方', ['安全に転べる', '手をつかずに立ち上がれる']],
+    ['両足滑走', ['膝を軽く曲げている', '10メートル進める', '目線が前を向いている']],
+    ['プロウストップ', ['ハの字に開ける', '狙った位置で止まれる']]]],
+  ['スケーティング', 2, '両足滑走ができたら始めよう', true, [
+    ['片足滑走', ['右足で3秒保てる', '左足で3秒保てる', '姿勢がまっすぐ']],
+    ['両足ターン', ['止まらずに向きを変えられる', '回ったあとにふらつかない']],
+    ['Tストップ', ['後ろ足を直角に添えられる', 'まっすぐ止まれる', '止まったあと2秒保てる']]]],
+  ['スケーティング', 3, '片足滑走ができたら始めよう', true, [
+    ['フォアクロス', ['右回りで5回続けられる', '左回りで5回続けられる']],
+    ['バックスケーティング', ['後方を確認できる', 'リンクの短辺を滑れる']],
+    ['スリーターン', ['右足で3回できる', '左足で3回できる', '抜けの姿勢を保てる']]]],
+  ['スケーティング', 4, '', false, [
+    ['バッククロス', ['右回りで5回続けられる', '左回りで5回続けられる']],
+    ['ホッケーストップ', ['右向きで止まれる', '左向きで止まれる']]]],
+  ['ジャンプ', 1, '両足滑走ができたら始めよう', true, [
+    ['両足ジャンプ', ['両足で同時に跳べる', '両足で安定して降りられる']],
+    ['スリージャンプ', ['前向きに踏み切れる', '後ろ向きに片足で降りられる', '3秒流れを保てる']]]],
+  ['ジャンプ', 2, 'スリージャンプができたら始めよう', false, [
+    ['シングルサルコウ', ['踏切のエッジが正しい', '片足で降りられる']],
+    ['シングルトウループ', ['トウを使って踏み切れる', '流れを保って降りられる']]]],
+];
+export const STEPS = PLAN.map(([field, step, note, goal]) => ({ field, step, note, goal }));
+export const SKILLS = PLAN.flatMap(([field, step, , , list]) => list.map(([title, points]) => ({ field, step, title, points })))
+  .map((s, i) => ({ id: 's' + (i + 1), ...s, active: true, points: s.points.map((text, k) => [`s${i + 1}p${k + 1}`, text]) }));
 
 const FAMILY = ['青氷', '白滑', '銀盤', '冬野', '雪沢', '氷室', '霜田', '北澄', '凪原', '星川'];
 const GIVEN = ['ひかる', 'あおい', 'つばさ', 'みなと', 'ゆずき', 'かえで'];
@@ -49,37 +50,32 @@ export const USERS = Array.from({ length: 53 }, (_, i) => ({
   status: i === 49 ? 'suspended' : 'active',
 }));
 
-export const PROGRESS = {};
-export const EVENTS = [];
+// 進み具合。0 まだ、1 練習中、2 チェック待ち、3 できた
+export const PROGRESS = {}, CHECKS = {}, EVENTS = [];
+const ORDER = [...SKILLS].sort((a, b) => a.step - b.step);
+const set = (u, s, state, at, by) => s.points.forEach(([p]) => { PROGRESS[u + ':' + p] = state; if (state === 3) (CHECKS[u] ??= {})[p] = { at, actor: by }; });
 USERS.forEach((u, i) => {
-  const active = i >= 8 && i < 49; // 練習の途中にいる部員
-  const done = i >= 8 && i < 50 ? (i * 7) % 13 : 17;
-  SKILLS.forEach((s, k) => {
-    // 段階の低い項目から順に習得している状態を作る
-    const rank = LEVELS.indexOf(s.level) * 100 + k;
-    const pos = SKILLS.filter((t, m) => LEVELS.indexOf(t.level) * 100 + m < rank).length;
-    const status = pos < done ? 'done'
-      : pos === done && active && i % 3 !== 0 ? 'pending'
-      : pos <= done + 2 ? 'doing' : 'todo';
-    PROGRESS[u.id + ':' + s.id] = status;
-    if (status === 'pending') EVENTS.push({ at: ago(1 + (i % 5)), actor: u.id, target: u.id, skill: s.id, action: 'チェックを依頼' });
-  });
+  if (u.id === 'u9') return;
+  const done = i >= 8 && i < 50 ? (i * 7) % 11 : 13, next = ORDER[done];
+  ORDER.slice(0, done).forEach((s, k) => set(u.id, s, 3, ago(20 + done - k), u.id === 'u51' ? 'u52' : 'u51'));
+  if (i >= 8 && i < 49 && i % 3) {
+    set(u.id, next, 2);
+    EVENTS.push({ at: ago(1 + (i % 5)), actor: u.id, target: u.id, skill: next.id, action: `チェックを依頼（${next.points.length}件）` });
+  }
 });
 
 // 部員の画面で最初に見せる人（u9）は、コメントのある途中経過にする。
-const demo = 'u9';
-['b1', 'b2', 'b3', 's1', 't1', 'p1', 'j1', 'b4'].forEach((s, i) => {
-  PROGRESS[demo + ':' + s] = 'done';
-  EVENTS.push({ at: ago(60 - i * 6), actor: 'u3', target: demo, skill: s, action: 'チェック', comment: i === 7 ? '左右ともスムーズです。次はバックへ。' : '' });
+const find = title => SKILLS.find(s => s.title === title), demo = 'u9';
+['氷上での立ち方・転び方', '両足滑走', 'プロウストップ', '片足滑走', '両足ジャンプ'].map(find).forEach((s, i) => {
+  set(demo, s, 3, ago(60 - i * 6), 'u3');
+  EVENTS.push({ at: ago(60 - i * 6), actor: 'u3', target: demo, skill: s.id, action: `チェック（${s.points.length}件）`, comment: i === 3 ? '左右とも安定しています。次はターンへ。' : '' });
 });
-SKILLS.forEach(s => {
-  const k = demo + ':' + s.id;
-  if (['b1', 'b2', 'b3', 's1', 't1', 'p1', 'j1', 'b4'].includes(s.id)) return;
-  PROGRESS[k] = s.id === 's2' ? 'pending' : ['b5', 't2'].includes(s.id) ? 'doing' : 'todo';
-});
-for (let i = EVENTS.length - 1; i >= 0; i--) if (EVENTS[i].target === demo && EVENTS[i].action === 'チェックを依頼') EVENTS.splice(i, 1);
+const turn = find('両足ターン'), stop = find('Tストップ');
+PROGRESS[`${demo}:${turn.points[0][0]}`] = 3; CHECKS[demo][turn.points[0][0]] = { at: ago(3), actor: 'u3' };
+PROGRESS[`${demo}:${turn.points[1][0]}`] = 1;
+set(demo, stop, 2);
 EVENTS.push(
-  { at: ago(1), actor: demo, target: demo, skill: 's2', action: 'チェックを依頼' },
-  { at: ago(3), actor: 'u3', target: demo, skill: 't2', action: '差戻し', comment: '右足は合格。左足の抜けをもう少し練習しましょう。' },
-  { at: ago(4), actor: demo, target: demo, skill: 't2', action: 'チェックを依頼' },
+  { at: ago(1), actor: demo, target: demo, skill: stop.id, action: 'チェックを依頼（3件）' },
+  { at: ago(3), actor: 'u3', target: demo, skill: turn.id, action: 'チェック（1件）・差戻し（1件）', comment: '回ったあと、もう少し軸を保ちましょう。' },
+  { at: ago(4), actor: demo, target: demo, skill: turn.id, action: 'チェックを依頼（2件）' },
 );
