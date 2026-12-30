@@ -1,6 +1,7 @@
 import { CATEGORIES, LEVELS, KYU } from './data.js';
 import * as S from './store.js';
 import { API } from './config.js';
+import * as L from './live.js';
 
 const $ = id => document.getElementById(id);
 const { db, ROLE } = S;
@@ -21,6 +22,10 @@ const rateText = r => r.pct === null ? '未設定' : `${r.done} / ${r.total}項�
 const options = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const empty = t => `<p class="empty">${t}</p>`;
 
+const ERR = '<p class="err" id="err" role="alert"></p>';
+const newPassword = () => `<label class="field" for="pw">新しいパスワード（12文字以上）<input id="pw" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <label class="field" for="pw2">新しいパスワード（もう一度）<input id="pw2" type="password" autocomplete="new-password" maxlength="128" required></label>`;
+
 const PAGES = {
   home: ['ホーム', 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6'],
   roadmap: ['ロードマップ', 'M5 19c9 0 0-7 7-7s0-7 7-7M5 19h.01M19 5h.01'],
@@ -29,20 +34,37 @@ const PAGES = {
   admin: ['管理', 'M9 5a3 3 0 1 0 .01 0M3 20c0-8 12-8 12 0M17 8v6M14 11h6'],
   profile: ['設定', 'M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4'],
 };
-let me = S.user('u9');
+let me = L.on ? null : S.user('u9');
+let waiting = L.signedIn(), first = false, offline = false; // 読み込み中か、初回登録の画面か、通信できないか
 const ui = { level: '', grade: 0, name: '', tab: 'people', q: '', csv: 'カテゴリ,段階,項目名,説明\nターン,2級以降,ブラケット,"エッジを変えずに、外側へ向きを変える。"\nジャンプ,2級以降,シングルループ,片足で踏み切り、同じ足で降りる。', checked: null };
 
 const pages = () => ['home', 'roadmap', 'check', 'history', ...(me.role === 'admin' ? ['admin'] : []), 'profile'];
 const page = () => { const h = location.hash.slice(1); return pages().includes(h) ? h : 'home'; };
 
 const skillRow = (s, right) => `<li><button class="row" data-do="skill" data-id="${esc(s.id)}"><span class="t"><b>${esc(s.title)}</b><span class="sub">${esc(s.category)}・${esc(s.level)}</span></span>${right}</button></li>`;
-const eventRow = (e, showTarget) => `<li class="log"><b>${e.skill ? esc(S.skill(e.skill)?.title) + '：' : ''}${esc(e.action)}</b>
-  <p class="sub">${when(e.at)}　${esc(S.user(e.actor).name)}${showTarget && e.target && e.target !== e.actor ? ' → ' + esc(S.user(e.target).name) : ''}</p>${e.comment ? `<q>${esc(e.comment)}</q>` : ''}</li>`;
+const eventRow = (e, showTarget) => `<li class="log"><b>${e.skill ? esc(S.skill(e.skill)?.title || '以前の項目') + '：' : ''}${esc(e.action)}</b>
+  <p class="sub">${when(e.at)}　${esc(nameOf(e.actor))}${showTarget && e.target && e.target !== e.actor ? ' → ' + esc(nameOf(e.target)) : ''}</p>${e.comment ? `<q>${esc(e.comment)}</q>` : ''}</li>`;
+const nameOf = id => S.user(id)?.name || '以前の部員';
 const newest = f => db.events.filter(f).sort((a, b) => b.at - a.at);
 const queue = () => db.users.filter(u => S.canCheck(me, u))
   .flatMap(u => S.activeSkills().filter(s => S.statusOf(u.id, s.id) === 'pending').map(s => ({ u, s })));
 
 const VIEWS = {
+  wait: () => `<div class="rink"><div class="in">${trace(100)}<h1>スケート部 練習帳</h1></div></div><div class="wrap"><p role="status">読み込んでいます。</p></div>`,
+
+  offline: () => `<div class="wrap"><h1>通信できません</h1><p style="margin-top:12px">電波の届く場所で、もう一度読み込んでください。</p><div class="btns"><button class="btn main" data-do="again">もう一度読み込む</button></div></div>`,
+
+  // 本物のログイン画面
+  signin: () => `<div class="rink"><div class="in">${trace(100)}<h1>スケート部 練習帳</h1></div></div>
+    <form class="wrap" data-form="${first ? 'redeem' : 'signin'}">${first ? '<h2>はじめての方・パスワードを忘れた方</h2>' : ''}
+      <label class="field" for="no">学籍番号<input id="no" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="12" required></label>
+      ${first ? `<label class="field" for="code">管理者から受け取ったコード<input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="14" required></label>
+      ${newPassword()}` : '<label class="field" for="pw">パスワード<input id="pw" type="password" autocomplete="current-password" maxlength="128" required></label>'}
+      ${ERR}<div class="btns"><button class="btn main">${first ? '登録してログイン' : 'ログイン'}</button></div>
+      <div class="btns"><button type="button" class="btn" data-do="first">${first ? 'ログイン画面に戻る' : 'はじめての方・パスワードを忘れた方'}</button></div>
+      <p class="sub" style="margin-top:16px">大学のパスワードは使わないでください。${first ? '' : '一度ログインすると、30日間はそのまま使えます。'}</p>
+    </form>`,
+
   login: () => `<div class="rink"><div class="in">${trace(100)}<h1>スケート部 練習帳</h1></div></div>
     <form class="wrap" data-form="login">
       <label class="field" for="no">学籍番号<input id="no" autocomplete="username" inputmode="text" value="0090009"></label>
@@ -97,13 +119,13 @@ const VIEWS = {
   },
 
   admin() {
-    const tabs = [['people', '部員'], ['skills', '練習項目'], ['csv', 'CSV取り込み'], ['log', '操作記録']];
+    const tabs = [['people', '部員'], ...(L.on ? [] : [['skills', '練習項目'], ['csv', 'CSV取り込み']]), ['log', '操作記録']];
     return `<div class="wrap"><h1>管理</h1><div class="chips" role="group" aria-label="管理メニュー">${tabs.map(([k, t]) => `<button data-do="tab" data-id="${k}" aria-pressed="${ui.tab === k}">${t}</button>`).join('')}</div>${ADMIN[ui.tab]()}</div>`;
   },
 
   profile: () => `<div class="wrap"><h1>設定</h1><dl class="kv"><dt>氏名</dt><dd>${esc(me.name)}</dd><dt>学籍番号</dt><dd class="num">${esc(me.studentNo)}</dd><dt>学年</dt><dd>${S.gradeName(me.grade)}</dd><dt>級</dt><dd>${KYU[me.kyu]}</dd><dt>役割</dt><dd>${ROLE[me.role]}</dd></dl>
     <p class="sub" style="margin-top:18px">氏名・学年・級の変更は管理者に依頼してください。</p>
-    <div class="btns"><button class="btn" data-do="soon">パスワードを変更</button><button class="btn" data-do="logout">ログアウト</button></div>${API ? '<p style="margin-top:28px"><a href="verify.html" style="color:var(--blue);font-weight:700;display:inline-block;padding:10px 0">通信の検証ページを開く</a></p>' : ''}</div>`,
+    <div class="btns"><button class="btn" data-do="${L.on ? 'changepw' : 'soon'}">パスワードを変更</button><button class="btn" data-do="logout">ログアウト</button></div>${API && !L.on ? '<p style="margin-top:28px"><a href="verify.html" style="color:var(--blue);font-weight:700;display:inline-block;padding:10px 0">通信の検証ページを開く</a></p>' : ''}</div>`,
 };
 
 const ADMIN = {
@@ -130,7 +152,7 @@ function everyone() {
     return `<li><button class="row" data-do="member" data-id="${esc(u.id)}"><span class="t"><b>${esc(u.name)}</b><span class="sub">${who(u)}　${rateText(r)}</span>${bar(r.pct, u.name + 'の達成率')}</span><b class="num">${r.pct ?? '–'}%</b></button></li>`;
   }).join('')}</ul>` : empty('該当する人はいません。')}`;
 }
-const checkedBy = (u, s) => { const e = newest(e => e.target === u.id && e.skill === s.id && e.action === 'チェック')[0]; return e && S.statusOf(u.id, s.id) === 'done' ? `<br>${when(e.at)} ${esc(S.user(e.actor).name)}がチェック` : ''; };
+const checkedBy = (u, s) => { const e = db.checks?.[u.id]?.[s.id] || newest(e => e.target === u.id && e.skill === s.id && e.action === 'チェック')[0]; return e && S.statusOf(u.id, s.id) === 'done' ? `<br>${when(e.at)} ${esc(nameOf(e.actor))}がチェック` : ''; };
 const checkerNames = t => { const all = S.checkersOf(t), now = all.filter(a => a.grade !== S.OBOG); return [now.slice(0, 5).map(a => esc(a.name)).join('、') + (now.length > 5 ? `ほか${now.length - 5}名` : ''), all.length > now.length ? 'OB・OG全員' : ''].filter(Boolean).join('、') || 'いません'; };
 
 // 達成率を、氷に残る8の字の軌跡で表す
@@ -140,30 +162,72 @@ function trace(pct) {
 }
 
 function render() {
-  const p = me ? page() : 'login';
+  const p = waiting ? 'wait' : offline ? 'offline' : me ? page() : L.on ? 'signin' : 'login';
   $('view').innerHTML = VIEWS[p]();
-  $('nav').innerHTML = me ? pages().map(k => `<a href="#${k}"${k === p ? ' aria-current="page"' : ''}>${svg(PAGES[k][1])}${PAGES[k][0]}</a>`).join('') : '';
+  $('nav').innerHTML = me && !waiting && !offline ? pages().map(k => `<a href="#${k}"${k === p ? ' aria-current="page"' : ''}>${svg(PAGES[k][1])}${PAGES[k][0]}</a>`).join('') : '';
 }
 let timer;
-function toast(t) { $('toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('toast').textContent = '', 3500); }
+function toast(t, ms = 3500) { $('toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('toast').textContent = '', ms); }
 function sheet(title, body) {
+  delete $('dlg').dataset.member;
   $('dlg').innerHTML = `<div class="top"><h2 id="dlg-title">${esc(title)}</h2><button data-do="close">閉じる</button></div>${body}`;
   if (!$('dlg').open) $('dlg').showModal();
 }
-const ERR = '<p class="err" id="err" role="alert"></p>';
 function finish(text) { $('dlg').close(); render(); toast(text); }
 
 function showCode(u, label) {
   const c = S.newCode(me, u.id, label);
   render();
-  sheet('初期登録コード', `<p>${esc(u.name)}さんに、本人確認をしてから渡してください。</p><p class="code num">${c.code}</p>
-    <div class="note"><p>${when(c.expires)}まで、1回だけ使えます。</p><p>この画面を閉じると、もう表示できません。</p></div><p class="sub" style="margin-top:12px">試作のため、このコードでは登録できません。</p>`);
+  codeSheet(u.name, c);
+}
+function codeSheet(name, c) {
+  sheet('初期登録コード', `<p>${esc(name)}さんに、本人確認をしてから渡してください。</p><p class="code num">${c.code}</p>
+    <div class="note"><p>${when(c.expires)}まで、1回だけ使えます。</p><p>この画面を閉じると、もう表示できません。</p></div>${L.on ? '' : '<p class="sub" style="margin-top:12px">試作のため、このコードでは登録できません。</p>'}`);
+}
+
+// 先に画面を変え、裏で保存する。保存できなかったら、最新の内容を読み直して知らせる。
+// 順番が入れ替わらないように1つずつ送り、失敗したら、後に続く分は送らずにやめる。
+let saving = 0, edits = 0, sending = Promise.resolve(), round = 0;
+function save(action, data) {
+  if (!L.on) return;
+  saving++; edits++;
+  const mine = round;
+  sending = sending.then(() => (mine === round ? L.call(action, data) : null)).catch(e => { round++; return recover(e); }).finally(() => { saving--; });
+}
+async function recover(e) {
+  if (e.code === 'auth') return signOut(e.message);
+  try { me = await L.load(); } catch (again) { if (again.code === 'auth') return signOut(again.message); offline = true; }
+  if ($('dlg').open) $('dlg').close();
+  render();
+  toast(e.code === 'network' ? '通信が切れました。保存できたか、画面で確かめてください。' : '保存できませんでした。' + e.message, 8000);
+}
+function signOut(text) { round++; me = null; waiting = false; first = false; if ($('dlg').open) $('dlg').close(); render(); if (text) toast(text, 8000); }
+
+// 返事を待つ操作。待つ間はボタンを押せなくする。
+let busy = false;
+async function waitFor(fn) {
+  if (busy) return;
+  busy = true;
+  const buttons = [...document.querySelectorAll('main button, dialog button')].filter(b => !b.disabled);
+  buttons.forEach(b => { b.disabled = true; });
+  toast('通信しています。', 60000);
+  try { await sending; await fn(); if ($('toast').textContent === '通信しています。') toast('', 0); } catch (e) {
+    toast('', 0);
+    if (e.code === 'auth') signOut(e.message); else guard(() => { throw e; });
+  } finally { busy = false; buttons.forEach(b => { b.disabled = false; }); }
+}
+async function refresh() {
+  const at = edits;
+  try { const u = await L.load(() => at === edits); if (!u) return; me = u; if (!$('dlg').open && !document.activeElement?.matches('input,textarea,select')) render(); } catch (e) { if (e.code === 'auth') signOut(e.message); }
 }
 
 const DO = {
+  again: () => location.reload(),
+  first: () => { first = !first; render(); },
+  changepw: () => sheet('パスワードを変更', `<form data-form="changepw"><label class="field" for="old">今のパスワード<input id="old" type="password" autocomplete="current-password" maxlength="128" required></label>${newPassword()}${ERR}<div class="btns"><button class="btn main">変更する</button></div></form><p class="sub" style="margin-top:12px">ほかの端末では、ログインし直しが必要になります。</p>`),
   close: () => $('dlg').close(),
   soon: () => toast('フェーズ1で作成します。'),
-  logout: () => switchTo(''),
+  logout: () => { if (!L.on) return switchTo(''); L.logout(); signOut('ログアウトしました。'); },
   level: d => { ui.level = d.id; render(); },
   grade: d => { ui.grade = +d.id; render(); },
   tab: d => { ui.tab = d.id; render(); },
@@ -173,22 +237,24 @@ const DO = {
     const s = S.skill(d.id), st = S.statusOf(me.id, s.id), last = newest(e => e.target === me.id && e.skill === s.id && e.comment)[0];
     const act = { todo: ['start', '練習を始める'], doing: ['apply', 'チェックを依頼する'], pending: ['withdraw', '依頼を取り下げる'] }[st];
     sheet(s.title, `${tag(st)} <span class="sub">${esc(s.category)}・${esc(s.level)}</span><p style="margin-top:14px">${esc(s.description)}</p>
-      <dl class="kv"><dt>前提項目</dt><dd>${s.prereq.map(p => `${esc(S.skill(p).title)}（${STATUS[S.statusOf(me.id, p)][0]}）`).join('<br>') || 'なし'}</dd><dt>関連資料</dt><dd>${s.material ? esc(s.material) + '（試作では開けません）' : 'なし'}</dd>${st === 'done' ? '' : `<dt>チェックできる人</dt><dd>${checkerNames(me)}</dd>`}</dl>
-      ${last ? `<div class="note" style="margin-top:16px"><p>${esc(last.comment)}</p><p class="sub">${esc(S.user(last.actor).name)}　${when(last.at)}</p></div>` : ''}${ERR}
+      <dl class="kv"><dt>前提項目</dt><dd>${s.prereq.map(p => `${esc(S.skill(p).title)}（${STATUS[S.statusOf(me.id, p)][0]}）`).join('<br>') || 'なし'}</dd><dt>関連資料</dt><dd>${s.material ? esc(s.material) + (L.on ? '（準備中）' : '（試作では開けません）') : 'なし'}</dd>${st === 'done' ? '' : `<dt>チェックできる人</dt><dd>${checkerNames(me)}</dd>`}</dl>
+      ${last ? `<div class="note" style="margin-top:16px"><p>${esc(last.comment)}</p><p class="sub">${esc(nameOf(last.actor))}　${when(last.at)}</p></div>` : ''}${ERR}
       ${act ? `<div class="btns"><button class="btn main" data-do="move" data-id="${esc(s.id)}" data-move="${act[0]}">${act[1]}</button></div>` : '<p class="sub" style="margin-top:16px">チェック済みの項目は、自分では変更できません。</p>'}`);
   },
-  move(d) { S.memberMove(me, d.id, d.move); finish({ start: '練習中にしました。', apply: 'チェックを依頼しました。', withdraw: '依頼を取り下げました。' }[d.move]); },
+  move(d) { S.memberMove(me, d.id, d.move); save('move', { skill: d.id, move: d.move }); finish({ start: '練習中にしました。', apply: 'チェックを依頼しました。', withdraw: '依頼を取り下げました。' }[d.move]); },
   request(d) {
     const u = S.user(d.id), s = S.skill(d.skill);
     sheet(s.title, `<p><b>${esc(u.name)}</b>　${who(u)}</p><p style="margin-top:10px">${esc(s.description)}</p>
       <label class="field" for="comment">コメント（差戻しのときは必須）<textarea id="comment" rows="3" maxlength="300"></textarea></label>${ERR}
       <div class="btns"><button class="btn warn" data-do="ng" data-id="${esc(u.id)}" data-skill="${esc(s.id)}">差し戻す</button><button class="btn main" data-do="ok" data-id="${esc(u.id)}" data-skill="${esc(s.id)}">習得済みにする</button></div>`);
   },
-  ok(d) { S.review(me, d.id, d.skill, true, $('comment').value); finish('習得済みにしました。'); },
-  ng(d) { S.review(me, d.id, d.skill, false, $('comment').value); finish('差し戻しました。'); },
+  ok(d) { const comment = $('comment').value; S.review(me, d.id, d.skill, true, comment); save('check', { id: d.id, skill: d.skill, pass: true, comment }); finish('習得済みにしました。'); },
+  ng(d) { const comment = $('comment').value; S.review(me, d.id, d.skill, false, comment); save('check', { id: d.id, skill: d.skill, pass: false, comment }); finish('差し戻しました。'); },
   member(d) {
+    if (L.on && !db.checks[d.id]) L.member(d.id).then(() => { if ($('dlg').open && $('dlg').dataset.member === d.id) DO.member(d); }).catch(e => { if (e.code === 'auth') signOut(e.message); });
     const u = S.user(d.id), r = S.rate(u.id);
     sheet(u.name, `<p class="sub">${who(u)}　習得済み ${rateText(r)}</p><div style="margin:10px 0 16px">${bar(r.pct, '達成率')}</div><ul class="rows">${S.activeSkills().map(s => `<li class="row"><span class="t"><b>${esc(s.title)}</b><span class="sub">${esc(s.category)}・${esc(s.level)}${checkedBy(u, s)}</span></span>${tag(S.statusOf(u.id, s.id))}</li>`).join('')}</ul>`);
+    $('dlg').dataset.member = d.id;
   },
   newuser: () => sheet('部員を登録', `<form data-form="newuser"><label class="field" for="f-no">学籍番号（先頭の0も入力）<input id="f-no" autocomplete="off" required></label><label class="field" for="f-name">氏名<input id="f-name" autocomplete="off" required></label>
     <label class="field" for="f-grade">学年<select id="f-grade">${options(S.GRADES.map(g => [g, S.gradeName(g)]), 1)}</select></label><label class="field" for="f-kyu">持っている級<select id="f-kyu">${options(KYU.map((k, i) => [i, k]), 0)}</select></label>${ERR}<div class="btns"><button class="btn main">登録してコードを発行</button></div></form>`),
@@ -201,10 +267,10 @@ const DO = {
       <div class="btns"><button class="btn main">変更を保存</button></div></form>
       ${self ? '' : `<div class="btns">${on ? `<button class="btn" data-do="reset" data-id="${esc(u.id)}">パスワードを再設定</button><button class="btn warn" data-do="stop" data-id="${esc(u.id)}">利用を停止</button>` : `<button class="btn" data-do="resume" data-id="${esc(u.id)}">利用を再開</button>`}</div>`}`);
   },
-  reset: d => showCode(S.user(d.id), 'パスワード再設定コードを発行'),
+  reset: d => (L.on ? waitFor(async () => { const c = await L.call('issue', { id: d.id }); codeSheet(S.user(d.id).name, { code: c.code, expires: c.exp }); }) : showCode(S.user(d.id), 'パスワード再設定コードを発行')),
   stop: d => sheet(`${S.user(d.id).name}さんの利用を停止しますか？`, `<p>すぐにログインできなくなります。練習の記録は残り、あとで再開できます。</p>${ERR}<div class="btns"><button class="btn" data-do="edituser" data-id="${esc(d.id)}">戻る</button><button class="btn warn" data-do="stopyes" data-id="${esc(d.id)}">停止する</button></div>`),
-  stopyes(d) { S.updateUser(me, d.id, { status: 'suspended' }); finish('利用を停止しました。'); },
-  resume(d) { S.updateUser(me, d.id, { status: 'active' }); finish('利用を再開しました。'); },
+  stopyes(d) { if (L.on) return change(d.id, { status: 'suspended' }, '利用を停止しました。'); S.updateUser(me, d.id, { status: 'suspended' }); finish('利用を停止しました。'); },
+  resume(d) { if (L.on) return change(d.id, { status: 'active' }, '利用を再開しました。'); S.updateUser(me, d.id, { status: 'active' }); finish('利用を再開しました。'); },
   editskill(d) {
     const s = S.skill(d.id) || { category: CATEGORIES[0], level: LEVELS[0], title: '', description: '' };
     sheet(d.id ? '項目を編集' : '項目を追加', `<form data-form="skill" data-id="${esc(d.id)}"><label class="field" for="f-title">項目名<input id="f-title" value="${esc(s.title)}" maxlength="60" required></label>
@@ -215,10 +281,22 @@ const DO = {
   toggle(d) { S.toggleSkill(me, d.id); finish('変更しました。'); },
   import() { const n = S.importCsv(me, ui.csv); ui.checked = null; ui.tab = 'skills'; finish(`${n}項目を取り込みました。`); },
 };
+// 部員の登録内容の変更は、確実に保存できてから画面を変える
+const change = (id, v, text) => waitFor(async () => { await L.call('updateUser', { id, ...v }); me = await L.load(); finish(text); });
+const twice = () => { if ($('pw').value !== $('pw2').value) throw new Error('新しいパスワードが2つで違います。'); return $('pw').value; };
 const FORM = {
+  signin() { const no = $('no').value, pw = $('pw').value; waitFor(async () => { me = await L.login(no, pw); location.hash = ''; render(); scrollTo(0, 0); }); },
+  redeem() { const no = $('no').value, code = $('code').value, pw = twice(); waitFor(async () => { me = await L.redeem(no, code, pw); first = false; location.hash = ''; render(); scrollTo(0, 0); }); },
+  changepw() { const old = $('old').value, pw = twice(); waitFor(async () => { await L.password(old, pw); finish('パスワードを変更しました。'); }); },
   login() { const u = db.users.find(x => x.studentNo === $('no').value.trim() && x.status === 'active'); if (u) switchTo(u.id); else toast('学籍番号またはパスワードが違います。'); },
-  newuser() { showCode(S.addUser(me, { studentNo: $('f-no').value, name: $('f-name').value, grade: $('f-grade').value, kyu: $('f-kyu').value }), '初期登録コードを発行'); },
-  edituser(d) { S.updateUser(me, d.id, { role: $('f-role').value, grade: $('f-grade').value, kyu: $('f-kyu').value }); finish('変更を保存しました。'); },
+  newuser() {
+    if (L.on) { const v = { no: $('f-no').value, name: $('f-name').value, grade: L.gradeOut($('f-grade').value), kyu: +$('f-kyu').value }; return waitFor(async () => { const c = await L.call('addUser', v); codeSheet(v.name, { code: c.code, expires: c.exp }); me = await L.load(); render(); }); }
+    showCode(S.addUser(me, { studentNo: $('f-no').value, name: $('f-name').value, grade: $('f-grade').value, kyu: $('f-kyu').value }), '初期登録コードを発行');
+  },
+  edituser(d) {
+    if (L.on) return change(d.id, { role: $('f-role').value, grade: L.gradeOut($('f-grade').value), kyu: +$('f-kyu').value }, '変更を保存しました。');
+    S.updateUser(me, d.id, { role: $('f-role').value, grade: $('f-grade').value, kyu: $('f-kyu').value }); finish('変更を保存しました。');
+  },
   skill(d) { S.saveSkill(me, d.id, { title: $('f-title').value, category: $('f-cat').value, level: $('f-lev').value, description: $('f-desc').value.trim() }); finish('保存しました。'); },
   csv() { ui.csv = $('csv').value; ui.checked = null; ui.checked = S.checkCsv(ui.csv); render(); },
 };
@@ -242,10 +320,20 @@ document.addEventListener('input', e => {
   if (e.target.id === 'name') { ui.name = e.target.value; $('everyone').innerHTML = everyone(); }
   if (e.target.id === 'csv') ui.csv = e.target.value;
 });
-$('as').addEventListener('change', e => switchTo(e.target.value));
+$('as')?.addEventListener('change', e => switchTo(e.target.value));
 addEventListener('hashchange', () => { if ($('dlg').open) $('dlg').close(); render(); scrollTo(0, 0); $('view').focus({ preventScroll: true }); });
-$('as').value = 'u9';
+if (!L.on) $('as').value = 'u9';
 render();
+if (waiting) {
+  L.load().then(u => { me = u; }, e => { if (e.code !== 'auth') offline = true; else toast(e.message, 8000); }).finally(() => { waiting = false; render(); });
+}
+// しばらくぶりに開いたら、最新の内容に更新する
+let left = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { left = Date.now(); return; }
+  if (L.on && me && !saving && !busy && Date.now() - left > 60000) refresh();
+});
+addEventListener('beforeunload', e => { if (saving) e.preventDefault(); });
 
 // ホーム画面から独立して開くための準備。使えない環境では何もしない。
 navigator.serviceWorker?.register('sw.js').catch(() => {});
