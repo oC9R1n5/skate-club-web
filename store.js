@@ -1,7 +1,7 @@
 // 試作用の仮の保存場所（メモリ上だけ。再読み込みで元に戻る）。
 // ここの権限チェックは画面の動きを示すためのもの。
 // 本物の権限チェックは、フェーズ1でサーバー側（Apps Script）に置く。
-import { SKILLS, USERS, PROGRESS, EVENTS, CATEGORIES, LEVELS, KYU, OBOG } from './data.js';
+import { SKILLS, USERS, PROGRESS, EVENTS, LEVELS, KYU, OBOG } from './data.js';
 
 export { OBOG };
 export const db = { skills: SKILLS, users: USERS, progress: PROGRESS, events: EVENTS };
@@ -10,6 +10,9 @@ export const user = id => db.users.find(u => u.id === id);
 export const skill = id => db.skills.find(s => s.id === id);
 export const statusOf = (uid, sid) => db.progress[uid + ':' + sid] || 'todo';
 export const activeSkills = () => db.skills.filter(s => s.active);
+
+// 登録済みのカテゴリを、最初に出てくる順に並べる
+export const categories = () => [...new Set(db.skills.map(s => s.category))];
 
 export function rate(uid, list = activeSkills()) {
   const done = list.filter(s => statusOf(uid, s.id) === 'done').length;
@@ -91,6 +94,8 @@ export function saveSkill(actor, sid, v) {
   needAdmin(actor);
   const title = v.title.trim();
   if (!title) fail('項目名を入力してください。');
+  if (!v.category) fail('カテゴリを入力してください。');
+  if (db.skills.some(s => s.id !== sid && s.category === v.category && s.title === title)) fail('同じカテゴリに、同じ名前の項目があります。');
   if (sid) { Object.assign(skill(sid), { ...v, title }); log(actor, null, '練習項目を編集', { skill: sid }); }
   else { const id = 'k' + crypto.randomUUID(); db.skills.push({ id, prereq: [], material: '', active: true, ...v, title }); log(actor, null, '練習項目を追加', { skill: id }); }
 }
@@ -112,11 +117,12 @@ export function moveSkill(actor, sid, dir) {
 function csvRows(text) {
   const rows = [[]]; let cell = '', q = false;
   text = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const sep = text.split('\n')[0].includes('\t') ? '\t' : ','; // 表計算から貼り付けると、タブ区切りになる
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
     else if (c === '"' && !cell) q = true;
-    else if (c === ',') { rows.at(-1).push(cell); cell = ''; }
+    else if (c === sep) { rows.at(-1).push(cell); cell = ''; }
     else if (c === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); }
     else cell += c;
   }
@@ -126,21 +132,25 @@ function csvRows(text) {
 }
 
 // 1件でも誤りがあれば何も取り込まない。先に確認結果だけを返す。
+const HEAD = ['カテゴリ', '段階', '項目名', '説明'];
 export function checkCsv(text) {
   const rows = csvRows(text);
-  if (!rows.length || rows[0].join() !== 'カテゴリ,段階,項目名,説明') fail('1行目は「カテゴリ,段階,項目名,説明」にしてください。');
+  if (!rows.length || HEAD.some((h, i) => rows[0][i] !== h) || rows[0].slice(4).some(Boolean)) fail('1行目は、左から「カテゴリ」「段階」「項目名」「説明」にしてください。');
   if (rows.length < 2) fail('取り込む項目がありません。');
+  const known = categories();
   const seen = new Set(db.skills.map(s => s.category + '\n' + s.title));
   return rows.slice(1).map((r, i) => {
     const [category, level, title, description = ''] = r, key = category + '\n' + title;
-    const error = r.length < 3 || r.length > 4 ? '列の数が違います'
-      : !CATEGORIES.includes(category) ? 'カテゴリが未登録です'
+    const error = r.length < 3 || r.slice(4).some(Boolean) ? '列の数が違います'
+      : !category || category.length > 20 ? 'カテゴリは1〜20文字です'
       : !LEVELS.includes(level) ? '段階は「' + LEVELS.join('」「') + '」のどれかです'
       : !title ? '項目名がありません'
+      : title.length > 60 ? '項目名は60文字までです'
+      : description.length > 300 ? '説明は300文字までです'
       : r.some(c => /^[=+\-@]/.test(c)) ? '先頭に使えない記号があります'
       : seen.has(key) ? '同じ項目があります' : '';
     seen.add(key);
-    return { row: i + 1, category, level, title, description, error };
+    return { row: i + 1, category, level, title, description, error, fresh: !error && !known.includes(category) };
   });
 }
 export function importCsv(actor, text) {
@@ -153,4 +163,4 @@ export function importCsv(actor, text) {
   return rows.length;
 }
 
-export const ROLE = { member: '部員', admin: '管理者' };
+export const ROLE = { member: '部員', sub: '副管理者', admin: '管理者' };

@@ -47,6 +47,8 @@ export const login = (no, pw) => enter('login', { no, pw });
 export const redeem = (no, code, pw) => enter('redeem', { no, code, pw, mix: random() });
 // 読み込む間に操作があったら、古い内容で上書きしない
 export const load = async (fresh = () => true) => { const r = await call('load'); return fresh() ? fill(r.data) : null; };
+// 変更して、最新の内容を1回の通信で受け取る
+export const apply = async (action, v) => fill((await call(action, v)).data);
 export const password = async (old, pw) => keep((await call('password', { old, pw })).token);
 export async function logout() { const t = token; keep(''); if (t) await call('logout', { token: t }).catch(() => {}); }
 export async function member(id) { db.checks[id] = Object.fromEntries((await call('member', { id })).checks.map(([s, at, by]) => [s, { at, actor: by }])); }
