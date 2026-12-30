@@ -1,5 +1,6 @@
 import { CATEGORIES, LEVELS, KYU } from './data.js';
 import * as S from './store.js';
+import { API } from './config.js';
 
 const $ = id => document.getElementById(id);
 const { db, ROLE } = S;
@@ -102,7 +103,7 @@ const VIEWS = {
 
   profile: () => `<div class="wrap"><h1>設定</h1><dl class="kv"><dt>氏名</dt><dd>${esc(me.name)}</dd><dt>学籍番号</dt><dd class="num">${esc(me.studentNo)}</dd><dt>学年</dt><dd>${S.gradeName(me.grade)}</dd><dt>級</dt><dd>${KYU[me.kyu]}</dd><dt>役割</dt><dd>${ROLE[me.role]}</dd></dl>
     <p class="sub" style="margin-top:18px">氏名・学年・級の変更は管理者に依頼してください。</p>
-    <div class="btns"><button class="btn" data-do="soon">パスワードを変更</button><button class="btn" data-do="logout">ログアウト</button></div></div>`,
+    <div class="btns"><button class="btn" data-do="soon">パスワードを変更</button><button class="btn" data-do="logout">ログアウト</button></div>${API ? '<p style="margin-top:28px"><a href="verify.html" style="color:var(--blue);font-weight:700;display:inline-block;padding:10px 0">通信の検証ページを開く</a></p>' : ''}</div>`,
 };
 
 const ADMIN = {

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>通信の検証</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="rink"><div class="in"><h1>通信の検証</h1><p style="margin-top:8px">架空の部員だけを使います。</p></div></div>
+<main class="wrap">
+<form id="form">
+  <label class="field" for="start">開始コード<input id="start" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="20" required></label>
+  <div class="btns"><button class="btn main" id="go">検証を始める</button></div>
+  <p class="sub" id="state" role="status" style="margin-top:12px">2〜4分かかります。終わるまで、画面を閉じないでください。</p>
+</form>
+<section id="result" hidden style="margin-top:28px"><h2>結果</h2><ul class="rows" id="rows"></ul>
+<div class="btns"><button class="btn" id="copy">結果をコピー</button></div>
+<label class="field" for="text">コピーできないときは、ここを長押しして選んでください<textarea id="text" rows="5" readonly></textarea></label></section>
+</main>
+<script type="module" src="verify.js"></script>
+</body>
+</html>
