@@ -1,9 +1,10 @@
 // 試作用の仮の保存場所（メモリ上だけ。再読み込みで元に戻る）。
 // ここの権限チェックは画面の動きを示すためのもの。
 // 本物の権限チェックは、フェーズ1でサーバー側（Apps Script）に置く。
-import { SKILLS, USERS, ASSIGNMENTS, PROGRESS, EVENTS, CATEGORIES, LEVELS } from './data.js';
+import { SKILLS, USERS, PROGRESS, EVENTS, CATEGORIES, LEVELS, KYU, OBOG } from './data.js';
 
-export const db = { skills: SKILLS, users: USERS, assignments: ASSIGNMENTS, progress: PROGRESS, events: EVENTS };
+export { OBOG };
+export const db = { skills: SKILLS, users: USERS, progress: PROGRESS, events: EVENTS };
 
 export const user = id => db.users.find(u => u.id === id);
 export const skill = id => db.skills.find(s => s.id === id);
@@ -17,13 +18,21 @@ export function rate(uid, list = activeSkills()) {
 
 const fail = m => { throw new Error(m); };
 const isAdmin = a => a.status === 'active' && a.role === 'admin';
-export const canReview = (a, uid) =>
-  a.status === 'active' && a.id !== uid && (a.role === 'admin' || (a.role === 'reviewer' && db.assignments[uid] === a.id));
+export const GRADES = [1, 2, 3, 4, OBOG];
+export const gradeName = g => (g === OBOG ? 'OB・OG' : g + '年');
+
+// チェックできる人：
+//   OB・OG … 自分以外の全員
+//   現役   … 自分より学年も級も下の現役だけ（同期・上の学年・同じ級・上の級は不可。管理者も同じ）
+// チェックの状況を見られる人：利用中の全員
+export const canCheck = (a, t) => a.status === 'active' && t.status === 'active' && a.id !== t.id &&
+  (a.grade === OBOG || (t.grade !== OBOG && a.grade > t.grade && a.kyu > t.kyu));
+export const checkersOf = t => db.users.filter(a => canCheck(a, t));
 const needAdmin = a => isAdmin(a) || fail('管理者だけが操作できます。');
 const log = (actor, target, action, extra = {}) =>
   db.events.push({ at: Date.now(), actor: actor.id, target, action, ...extra });
 
-const MEMBER_MOVES = { start: ['todo', 'doing', '練習を開始'], apply: ['doing', 'pending', '習得確認を申請'], withdraw: ['pending', 'doing', '申請を取り下げ'] };
+const MEMBER_MOVES = { start: ['todo', 'doing', '練習を開始'], apply: ['doing', 'pending', 'チェックを依頼'], withdraw: ['pending', 'doing', '依頼を取り下げ'] };
 
 export function memberMove(actor, sid, move) {
   const [from, to, label] = MEMBER_MOVES[move];
@@ -34,12 +43,12 @@ export function memberMove(actor, sid, move) {
 }
 
 export function review(actor, uid, sid, ok, comment) {
-  if (!canReview(actor, uid)) fail('担当の部員だけ確認できます。');
-  if (statusOf(uid, sid) !== 'pending') fail('この申請はすでに処理されています。');
+  if (!canCheck(actor, user(uid))) fail('チェックできるのは、自分より学年も級も下の人だけです。');
+  if (statusOf(uid, sid) !== 'pending') fail('この依頼はすでに処理されています。');
   comment = comment.trim();
   if (!ok && !comment) fail('差戻しの理由をコメントに書いてください。');
   db.progress[uid + ':' + sid] = ok ? 'done' : 'doing';
-  log(actor, uid, ok ? '承認' : '差戻し', { skill: sid, comment });
+  log(actor, uid, ok ? 'チェック' : '差戻し', { skill: sid, comment });
 }
 
 // 紛らわしい文字（0/O、1/I/L）を除いた12文字。
@@ -54,24 +63,27 @@ export const newCode = (actor, uid, label) => {
   return { code: code(), expires: Date.now() + 72 * 36e5 };
 };
 
-export function addUser(actor, { studentNo, name, grade }) {
+export function addUser(actor, { studentNo, name, grade, kyu }) {
   needAdmin(actor);
   studentNo = studentNo.trim(); name = name.trim();
   if (!/^[0-9A-Za-z]{4,12}$/.test(studentNo)) fail('学籍番号は半角英数字4〜12文字で入力してください。');
   if (!name || name.length > 40) fail('氏名は1〜40文字で入力してください。');
   if (db.users.some(u => u.studentNo === studentNo)) fail('この学籍番号は登録済みです。');
-  const u = { id: 'n' + crypto.randomUUID(), studentNo, name, grade: +grade, role: 'member', status: 'active' };
+  const u = { id: 'n' + crypto.randomUUID(), studentNo, name, grade: +grade, kyu: +kyu, role: 'member', status: 'active' };
   db.users.push(u);
   log(actor, u.id, '部員を登録');
   return u;
 }
 
-export function updateUser(actor, uid, { role, reviewer, status }) {
+export function updateUser(actor, uid, { role, status, kyu, grade }) {
   needAdmin(actor);
   const u = user(uid);
-  if (actor.id === uid && ((role && role !== u.role) || status)) fail('自分の役割と利用状態は変更できません。');
+  if (actor.id === uid && ((role && role !== u.role) || status || (kyu !== undefined && +kyu !== u.kyu) || (grade !== undefined && +grade !== u.grade))) fail('自分の役割・学年・級・利用状態は変更できません。');
+  if (kyu !== undefined && !KYU[+kyu]) fail('級を選んでください。');
+  if (grade !== undefined && !GRADES.includes(+grade)) fail('学年を選んでください。');
+  if (kyu !== undefined && +kyu !== u.kyu) { log(actor, uid, `級を「${KYU[u.kyu]}」から「${KYU[+kyu]}」に変更`); u.kyu = +kyu; }
   if (role && role !== u.role) { log(actor, uid, `役割を「${ROLE[u.role]}」から「${ROLE[role]}」に変更`); u.role = role; }
-  if (reviewer !== undefined && reviewer !== (db.assignments[uid] || '')) { db.assignments[uid] = reviewer; log(actor, uid, '担当者を変更'); }
+  if (grade !== undefined && +grade !== u.grade) { log(actor, uid, `学年を「${gradeName(u.grade)}」から「${gradeName(+grade)}」に変更`); u.grade = +grade; }
   if (status) { u.status = status; log(actor, uid, status === 'active' ? '利用を再開' : '利用を停止'); }
 }
 
@@ -123,7 +135,7 @@ export function checkCsv(text) {
     const [category, level, title, description = ''] = r, key = category + '\n' + title;
     const error = r.length < 3 || r.length > 4 ? '列の数が違います'
       : !CATEGORIES.includes(category) ? 'カテゴリが未登録です'
-      : !LEVELS.includes(level) ? '段階は初級・中級・上級のどれかです'
+      : !LEVELS.includes(level) ? '段階は「' + LEVELS.join('」「') + '」のどれかです'
       : !title ? '項目名がありません'
       : r.some(c => /^[=+\-@]/.test(c)) ? '先頭に使えない記号があります'
       : seen.has(key) ? '同じ項目があります' : '';
@@ -141,4 +153,4 @@ export function importCsv(actor, text) {
   return rows.length;
 }
 
-export const ROLE = { member: '部員', reviewer: '承認者', admin: '管理者' };
+export const ROLE = { member: '部員', admin: '管理者' };

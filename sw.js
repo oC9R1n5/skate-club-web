@@ -1,5 +1,5 @@
 // 画面の部品だけを保存する。部員の情報やApps Scriptとの通信は、絶対に保存しない。
-const CACHE = 'skate-shell-v1';
+const CACHE = 'skate-shell-v3';
 const SHELL = ['index.html', 'style.css', 'app.js', 'store.js', 'data.js', 'manifest.webmanifest', 'icons/icon-192.png']
   .map(f => new URL(f, self.registration.scope).href);
 
